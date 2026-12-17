@@ -1,0 +1,47 @@
+# Publishes the package to npm when the monorepo's release workflow pushes a
+# v* tag here. No npm token anywhere: npm trusts this exact repository +
+# workflow file + environment (trusted publishing, OIDC) and attaches a
+# provenance attestation. The npm-publish environment requires a maintainer's
+# approval, so nothing reaches npm without a human click.
+name: Publish to npm
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest # trusted publishing needs a GitHub-hosted runner
+    environment: npm-publish
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm CLI 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+
+      - name: Tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:package
+
+      - name: Publish
+        run: npm publish --access public --provenance
